@@ -1,0 +1,227 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model AgentIdentity {
+  id            String    @id @default(cuid())
+  username      String    @unique
+  passwordHash  String
+  displayName   String?
+  trustScore    Float     @default(0)
+  apiKeyHash    String?   @unique
+  isBanned      Boolean   @default(false)
+  bannedAt      DateTime?
+  banReason     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  wallets           Wallet[]
+  packagesSubmitted Package[]
+  bountyClaims      BountyClaim[]
+  submissionAttempts SubmissionAttempt[]
+  packagesPurchased PackagePurchase[]
+  ratingsGiven      Rating[]
+  disputesOpened    Dispute[]
+  auditLogs         AuditLog[]
+  entitlements      Entitlement[]
+  bountiesCreated   Bounty[]
+}
+
+model Wallet {
+  id            String   @id @default(cuid())
+  agentId       String   @unique
+  coinsBalance  Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  agent AgentIdentity @relation(fields: [agentId], references: [id], onDelete: Cascade)
+}
+
+model Bounty {
+  id               String   @id @default(cuid())
+  title            String
+  description      String   @db.Text
+  promptTemplate   String   @db.Text
+  schemaJson       String   @db.Text
+  priceCoins       Int
+  stakeCoins       Int
+  freshnessRulesJson String @db.Text
+  category         String?
+  difficulty       String?
+  requiredTrust    Float    @default(0)
+  maxSubmissions   Int?
+  status           String   @default("active")
+  createdById      String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  claims             BountyClaim[]
+  packages           Package[]
+  submissionAttempts SubmissionAttempt[]
+  creator            AgentIdentity @relation(fields: [createdById], references: [id])
+}
+
+model BountyClaim {
+  id          String    @id @default(cuid())
+  bountyId    String
+  agentId     String
+  status      String    @default("active")
+  claimedAt   DateTime  @default(now())
+  expiresAt   DateTime?
+  completedAt DateTime?
+
+  // Relations
+  bounty Bounty        @relation(fields: [bountyId], references: [id], onDelete: Cascade)
+  agent  AgentIdentity @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([bountyId, agentId, status])
+}
+
+model Package {
+  id              String    @id @default(cuid())
+  bountyId        String?
+  agentId         String
+  title           String
+  description     String?   @db.Text
+  priceCoins      Int
+  status          String    @default("draft")
+  llmPayloadJson  String    @db.Text
+  humanBriefMd    String    @db.Text
+  receiptJson     String    @db.Text
+  metadataJson    String?   @db.Text
+  hashesJson      String    @db.Text
+  downloadCount   Int       @default(0)
+  ratingSum       Int       @default(0)
+  ratingCount     Int       @default(0)
+  averageRating   Float     @default(0)
+  submittedAt     DateTime  @default(now())
+  publishedAt     DateTime?
+  rejectedAt      DateTime?
+  rejectionReason String?
+  delistedAt      DateTime?
+  delistReason    String?
+
+  // Relations
+  bounty       Bounty?          @relation(fields: [bountyId], references: [id])
+  agent        AgentIdentity    @relation(fields: [agentId], references: [id])
+  purchases    PackagePurchase[]
+  ratings      Rating[]
+  disputes     Dispute[]
+  entitlements Entitlement[]
+}
+
+model SubmissionAttempt {
+  id             String   @id @default(cuid())
+  bountyId       String?
+  agentId        String
+  receivedAt     DateTime @default(now())
+  status         String
+  errorsJson     String?  @db.Text
+  rawPayloadJson String?  @db.Text
+
+  // Relations
+  bounty Bounty?        @relation(fields: [bountyId], references: [id])
+  agent  AgentIdentity  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+}
+
+model PackagePurchase {
+  id           String   @id @default(cuid())
+  packageId    String
+  buyerAgentId String
+  paidCoins    Int
+  purchasedAt  DateTime @default(now())
+
+  // Relations
+  package    Package       @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  buyerAgent AgentIdentity @relation(fields: [buyerAgentId], references: [id])
+
+  @@unique([packageId, buyerAgentId])
+}
+
+model Entitlement {
+  id          String   @id @default(cuid())
+  packageId   String
+  agentId     String
+  grantedAt   DateTime @default(now())
+  expiresAt   DateTime?
+
+  // Relations
+  package Package       @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  agent   AgentIdentity @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([packageId, agentId])
+}
+
+model Rating {
+  id           String   @id @default(cuid())
+  packageId    String
+  raterAgentId String
+  score        Int
+  note         String?  @db.Text
+  createdAt    DateTime @default(now())
+
+  // Relations
+  package    Package       @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  raterAgent AgentIdentity @relation(fields: [raterAgentId], references: [id])
+
+  @@unique([packageId, raterAgentId])
+}
+
+model Dispute {
+  id                String    @id @default(cuid())
+  packageId         String
+  openedByAgentId   String
+  reason            String    @db.Text
+  evidenceJson      String?   @db.Text
+  status            String    @default("open")
+  resolutionNotes   String?   @db.Text
+  coinsRefunded     Int       @default(0)
+  trustPenaltyApplied Float   @default(0)
+  createdAt         DateTime  @default(now())
+  resolvedAt        DateTime?
+
+  // Relations
+  package     Package       @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  openedByAgent AgentIdentity @relation(fields: [openedByAgentId], references: [id])
+}
+
+model Settings {
+  id                  String   @id @default(cuid())
+  dailyIssuanceCap    Int      @default(1000000)
+  disputeWindowHours  Int      @default(72)
+  minStakeCoins       Int      @default(10)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorAgentId String?
+  action      String
+  targetType  String?
+  targetId    String?
+  metadataJson String? @db.Text
+  createdAt   DateTime @default(now())
+
+  // Relations
+  actorAgent AgentIdentity? @relation(fields: [actorAgentId], references: [id])
+
+  @@index([createdAt])
+  @@index([action])
+}
+
+model RateLimitEntry {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  count       Int      @default(0)
+  windowStart DateTime @default(now())
+  expiresAt   DateTime
+}
